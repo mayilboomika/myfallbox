@@ -1,0 +1,1991 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Falling Sand Sandbox</title>
+    <meta
+      name="description"
+      content="An interactive 2D cellular automata falling-sand and particle physics sandbox built in a single self-contained HTML file."
+    />
+    <meta property="og:title" content="Falling Sand Sandbox" />
+    <meta
+      property="og:description"
+      content="An interactive 2D cellular automata falling-sand and particle physics sandbox with sand, water, stone, wood, fire, steam, and acid."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      /* =====================================================================
+         Design Tokens & Reset (Dark Studio Aesthetic)
+         ===================================================================== */
+      :root {
+        --bg-app: #0c0d11;
+        --bg-panel: #13151b;
+        --bg-panel-elevated: #1a1d26;
+        --bg-canvas-frame: #090a0d;
+        --border-subtle: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.18);
+        --text-primary: #eceff4;
+        --text-secondary: #98a2b3;
+        --text-muted: #6c7586;
+        --accent: #e5b85c;
+        --accent-soft: rgba(229, 184, 92, 0.14);
+        --danger: #e06c65;
+        --danger-soft: rgba(224, 108, 101, 0.14);
+        --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+        --radius-sm: 6px;
+        --radius-md: 10px;
+        --radius-lg: 14px;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background-color: var(--bg-app);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      /* =====================================================================
+         Layout Shell: Full-height Canvas Stage + Docked Side Toolbar
+         ===================================================================== */
+      .app-shell {
+        display: flex;
+        flex-direction: row;
+        min-height: 100vh;
+        height: 100dvh;
+        width: 100%;
+        overflow: hidden;
+      }
+
+      /* Main interactive canvas area */
+      .stage-area {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        gap: 12px;
+        background:
+          radial-gradient(circle at 50% 42%, #151822 0%, #0c0d11 72%);
+      }
+
+      .stage-header {
+        width: 100%;
+        max-width: 1040px;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .app-title {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      .telemetry-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-secondary);
+        white-space: nowrap;
+      }
+
+      .telemetry-sep {
+        color: var(--text-muted);
+      }
+
+      .telemetry-value {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .canvas-viewport {
+        position: relative;
+        flex: 1 1 auto;
+        width: 100%;
+        max-width: 1040px;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .canvas-frame {
+        position: relative;
+        width: 100%;
+        max-width: 100%;
+        max-height: 100%;
+        aspect-ratio: 4 / 3;
+        background-color: var(--bg-canvas-frame);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        box-shadow:
+          0 24px 64px rgba(0, 0, 0, 0.55),
+          0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+        overflow: hidden;
+      }
+
+      #sim-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: crosshair;
+      }
+
+      /* Crisp overlay canvas solely for brush preview ring */
+      #cursor-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      .stage-hint {
+        width: 100%;
+        max-width: 1040px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .stage-hint kbd {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-secondary);
+        background: transparent;
+        border: 1px solid var(--border-subtle);
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+
+      /* =====================================================================
+         Side Toolbar
+         ===================================================================== */
+      .toolbar {
+        width: 280px;
+        flex: 0 0 280px;
+        background-color: var(--bg-panel);
+        border-left: 1px solid var(--border-subtle);
+        display: flex;
+        flex-direction: column;
+        padding: 20px;
+        gap: 22px;
+        overflow-y: auto;
+      }
+
+      .panel-section {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .section-label-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .section-heading {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        letter-spacing: 0.01em;
+      }
+
+      .section-meta {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-primary);
+      }
+
+      .divider {
+        height: 1px;
+        width: 100%;
+        background-color: var(--border-subtle);
+        border: 0;
+        margin: 0;
+      }
+
+      /* Element Palette Grid */
+      .element-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .element-btn {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        min-height: 44px;
+        padding: 8px 10px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        background-color: var(--bg-panel-elevated);
+        color: var(--text-secondary);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        font-weight: 500;
+        text-align: left;
+        cursor: pointer;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease,
+          color 140ms ease,
+          transform 100ms ease;
+        white-space: nowrap;
+      }
+
+      .element-btn:hover {
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        background-color: #212531;
+      }
+
+      .element-btn:active {
+        transform: scale(0.985);
+      }
+
+      .element-btn:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .element-btn[aria-pressed="true"] {
+        background-color: #242938;
+        border-color: var(--el-accent, var(--accent));
+        color: var(--text-primary);
+        box-shadow: 0 0 0 1px var(--el-accent, var(--accent)) inset;
+      }
+
+      .element-swatch {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        flex: 0 0 16px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+      }
+
+      .element-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .element-key {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--text-muted);
+        flex: 0 0 auto;
+      }
+
+      .element-btn[aria-pressed="true"] .element-key {
+        color: var(--text-secondary);
+      }
+
+      /* Element swatch textures */
+      .swatch-empty {
+        background:
+          linear-gradient(45deg, #1b1e28 25%, transparent 25%),
+          linear-gradient(-45deg, #1b1e28 25%, transparent 25%),
+          linear-gradient(45deg, transparent 75%, #1b1e28 75%),
+          linear-gradient(-45deg, transparent 75%, #1b1e28 75%),
+          #0d0f14;
+        background-size: 8px 8px;
+        background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+      }
+      .swatch-sand {
+        background: linear-gradient(135deg, #edd082 0%, #d4a652 55%, #b9893a 100%);
+      }
+      .swatch-water {
+        background: linear-gradient(135deg, #56b6f7 0%, #2684d4 55%, #195fa3 100%);
+      }
+      .swatch-stone {
+        background: linear-gradient(180deg, #98a0ad 0%, #6f7785 50%, #525965 100%);
+      }
+      .swatch-wood {
+        background: linear-gradient(180deg, #b07443 0%, #8a562d 55%, #663d1f 100%);
+      }
+      .swatch-fire {
+        background: linear-gradient(0deg, #c93318 0%, #ff7b1c 55%, #ffe65e 100%);
+      }
+      .swatch-steam {
+        background: linear-gradient(180deg, #edf2f7 0%, #b8c4d4 55%, #8492a6 100%);
+      }
+      .swatch-acid {
+        background: linear-gradient(135deg, #b7ff45 0%, #6fe322 55%, #37ad18 100%);
+      }
+
+      /* Brush size slider */
+      .slider-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .brush-slider {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 6px;
+        border-radius: 3px;
+        background: #252a36;
+        outline: none;
+        cursor: pointer;
+      }
+
+      .brush-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--text-primary);
+        border: 2px solid var(--bg-panel);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        cursor: pointer;
+        transition: transform 120ms ease;
+      }
+
+      .brush-slider::-webkit-slider-thumb:hover {
+        transform: scale(1.1);
+      }
+
+      .brush-slider::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--text-primary);
+        border: 2px solid var(--bg-panel);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        cursor: pointer;
+      }
+
+      .brush-slider:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 4px;
+      }
+
+      .slider-ticks {
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-muted);
+      }
+
+      /* Simulation Action Controls */
+      .controls-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .controls-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .action-btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 42px;
+        padding: 8px 14px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-subtle);
+        background-color: var(--bg-panel-elevated);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease,
+          color 140ms ease,
+          transform 100ms ease;
+      }
+
+      .action-btn:hover {
+        border-color: var(--border-strong);
+        background-color: #242936;
+      }
+
+      .action-btn:active {
+        transform: scale(0.985);
+      }
+
+      .action-btn:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .action-btn.primary {
+        background-color: var(--accent);
+        border-color: var(--accent);
+        color: #111318;
+        font-weight: 600;
+      }
+
+      .action-btn.primary:hover {
+        background-color: #efc672;
+        border-color: #efc672;
+      }
+
+      .action-btn.paused-state {
+        background-color: #2a3040;
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .action-btn.danger:hover {
+        background-color: var(--danger-soft);
+        border-color: rgba(224, 108, 101, 0.45);
+        color: #f49b95;
+      }
+
+      .action-btn svg {
+        width: 15px;
+        height: 15px;
+        flex: 0 0 15px;
+      }
+
+      /* Selected Element Description */
+      .element-note {
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+      }
+
+      .element-note strong {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      /* Footer Stats inside Toolbar */
+      .toolbar-footer {
+        margin-top: auto;
+        padding-top: 12px;
+        border-top: 1px solid var(--border-subtle);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .grid-spec-row {
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* =====================================================================
+         Responsive Reflow (Tablet & Mobile)
+         ===================================================================== */
+      @media (max-width: 900px) {
+        .app-shell {
+          flex-direction: column;
+          height: auto;
+          min-height: 100dvh;
+          overflow-y: auto;
+        }
+
+        .stage-area {
+          flex: 0 0 auto;
+          padding: 12px 12px 10px;
+          gap: 8px;
+        }
+
+        .stage-hint {
+          display: none;
+        }
+
+        .canvas-viewport {
+          flex: 0 0 auto;
+          width: 100%;
+          max-height: 58dvh;
+        }
+
+        .canvas-frame {
+          width: 100%;
+          max-height: 58dvh;
+        }
+
+        .toolbar {
+          width: 100%;
+          flex: 1 0 auto;
+          border-left: 0;
+          border-top: 1px solid var(--border-subtle);
+          padding: 16px;
+          gap: 16px;
+          overflow-y: visible;
+        }
+
+        .element-grid {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 6px;
+        }
+
+        .element-btn {
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          gap: 5px;
+          min-height: 56px;
+          padding: 8px 4px;
+          font-size: 11.5px;
+          text-align: center;
+        }
+
+        .element-key {
+          display: none;
+        }
+
+        .action-btn {
+          min-height: 44px;
+        }
+
+        .toolbar-footer {
+          margin-top: 4px;
+        }
+      }
+
+      @media (max-width: 440px) {
+        .stage-header {
+          flex-wrap: wrap;
+          gap: 4px 12px;
+        }
+
+        .app-title {
+          font-size: 15px;
+        }
+
+        .telemetry-row {
+          font-size: 11px;
+          gap: 8px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .element-btn,
+        .action-btn,
+        .brush-slider::-webkit-slider-thumb {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body data-running="true" data-element="sand" data-particles="0">
+    <main class="app-shell">
+      <!-- Primary Simulation Stage -->
+      <section class="stage-area" aria-label="Simulation stage">
+        <header class="stage-header">
+          <h1 class="app-title">Falling Sand Sandbox</h1>
+          <div class="telemetry-row" aria-live="off">
+            <span>FPS <span id="fps-readout" class="telemetry-value">60</span></span>
+            <span class="telemetry-sep" aria-hidden="true">·</span>
+            <span>Particles <span id="particle-readout" class="telemetry-value">0</span></span>
+            <span class="telemetry-sep" aria-hidden="true">·</span>
+            <span id="state-readout">Running</span>
+          </div>
+        </header>
+
+        <div class="canvas-viewport">
+          <div class="canvas-frame" id="canvas-frame">
+            <canvas
+              id="sim-canvas"
+              width="200"
+              height="150"
+              data-testid="sand-canvas"
+              aria-label="Interactive 200 by 150 falling sand physics canvas"
+            ></canvas>
+            <canvas id="cursor-canvas" aria-hidden="true"></canvas>
+          </div>
+        </div>
+
+        <div class="stage-hint">
+          <span>Drag to draw · Right-drag to erase</span>
+          <span>
+            <kbd>1</kbd>–<kbd>8</kbd> elements · <kbd>Space</kbd> play/pause · <kbd>S</kbd> step · <kbd>[</kbd><kbd>]</kbd> brush
+          </span>
+        </div>
+      </section>
+
+      <!-- Side / Bottom Control Toolbar -->
+      <aside class="toolbar" aria-label="Sandbox controls">
+        <div class="panel-section">
+          <div class="section-label-row">
+            <h2 class="section-heading">Elements</h2>
+          </div>
+          <div class="element-grid" id="element-palette" role="group" aria-label="Element selector">
+            <button type="button" class="element-btn" data-el="0" aria-pressed="false" style="--el-accent:#8f98a8">
+              <span class="element-swatch swatch-empty" aria-hidden="true"></span>
+              <span class="element-name">Empty</span>
+              <span class="element-key" aria-hidden="true">1</span>
+            </button>
+            <button type="button" class="element-btn" data-el="1" aria-pressed="true" style="--el-accent:#e5b85c">
+              <span class="element-swatch swatch-sand" aria-hidden="true"></span>
+              <span class="element-name">Sand</span>
+              <span class="element-key" aria-hidden="true">2</span>
+            </button>
+            <button type="button" class="element-btn" data-el="2" aria-pressed="false" style="--el-accent:#42a5f5">
+              <span class="element-swatch swatch-water" aria-hidden="true"></span>
+              <span class="element-name">Water</span>
+              <span class="element-key" aria-hidden="true">3</span>
+            </button>
+            <button type="button" class="element-btn" data-el="3" aria-pressed="false" style="--el-accent:#8b94a3">
+              <span class="element-swatch swatch-stone" aria-hidden="true"></span>
+              <span class="element-name">Stone</span>
+              <span class="element-key" aria-hidden="true">4</span>
+            </button>
+            <button type="button" class="element-btn" data-el="4" aria-pressed="false" style="--el-accent:#b07443">
+              <span class="element-swatch swatch-wood" aria-hidden="true"></span>
+              <span class="element-name">Wood</span>
+              <span class="element-key" aria-hidden="true">5</span>
+            </button>
+            <button type="button" class="element-btn" data-el="5" aria-pressed="false" style="--el-accent:#ff8b2b">
+              <span class="element-swatch swatch-fire" aria-hidden="true"></span>
+              <span class="element-name">Fire</span>
+              <span class="element-key" aria-hidden="true">6</span>
+            </button>
+            <button type="button" class="element-btn" data-el="6" aria-pressed="false" style="--el-accent:#cbd5e1">
+              <span class="element-swatch swatch-steam" aria-hidden="true"></span>
+              <span class="element-name">Steam</span>
+              <span class="element-key" aria-hidden="true">7</span>
+            </button>
+            <button type="button" class="element-btn" data-el="7" aria-pressed="false" style="--el-accent:#8cf230">
+              <span class="element-swatch swatch-acid" aria-hidden="true"></span>
+              <span class="element-name">Acid</span>
+              <span class="element-key" aria-hidden="true">8</span>
+            </button>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="panel-section">
+          <div class="section-label-row">
+            <label for="brush-size" class="section-heading">Brush size</label>
+            <span id="brush-readout" class="section-meta">4 px</span>
+          </div>
+          <div class="slider-wrap">
+            <input
+              id="brush-size"
+              class="brush-slider"
+              type="range"
+              min="1"
+              max="15"
+              step="1"
+              value="4"
+            />
+            <div class="slider-ticks" aria-hidden="true">
+              <span>1 px</span>
+              <span>8 px</span>
+              <span>15 px</span>
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="panel-section">
+          <h2 class="section-heading">Simulation</h2>
+          <div class="controls-stack">
+            <button type="button" id="toggle-play" class="action-btn primary" aria-pressed="false">
+              <svg id="play-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <rect x="3.5" y="2.5" width="3" height="11" rx="0.8" />
+                <rect x="9.5" y="2.5" width="3" height="11" rx="0.8" />
+              </svg>
+              <span id="play-label">Pause</span>
+            </button>
+            <div class="controls-row">
+              <button type="button" id="step-btn" class="action-btn">
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M3 3.2a.7.7 0 0 1 1.1-.58l6.8 4.8a.7.7 0 0 1 0 1.16l-6.8 4.8A.7.7 0 0 1 3 12.8V3.2Z" />
+                  <rect x="12" y="2.5" width="2" height="11" rx="0.6" />
+                </svg>
+                <span>Step Frame</span>
+              </button>
+              <button type="button" id="clear-btn" class="action-btn danger">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.5 4.2h11" />
+                  <path d="M6 4.2V2.8a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.4" />
+                  <path d="M4.2 4.2l.7 8.8a1 1 0 0 0 1 .9h4.2a1 1 0 0 0 1-.9l.7-8.8" />
+                </svg>
+                <span>Clear Canvas</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="panel-section">
+          <h2 class="section-heading">Behavior</h2>
+          <p id="element-note" class="element-note">
+            <strong>Sand:</strong> Falls downward, slides diagonally to form piles, and sinks through water.
+          </p>
+        </div>
+
+        <div class="toolbar-footer">
+          <div class="grid-spec-row">
+            <span>Grid</span>
+            <span>200 × 150 cells</span>
+          </div>
+          <div class="grid-spec-row">
+            <span>Tick order</span>
+            <span>Bottom-to-top · random X</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- =======================================================================
+         Self-Contained Simulation Engine (Vanilla JavaScript)
+         ======================================================================= -->
+    <script id="physics-engine">
+      (function () {
+        "use strict";
+
+        // =====================================================================
+        // 1. CONFIGURATION & CONSTANTS
+        // =====================================================================
+        const GRID_W = 200;
+        const GRID_H = 150;
+        const CELL_COUNT = GRID_W * GRID_H;
+        const EMPTY_BG = [14, 16, 21]; // Matte dark obsidian backdrop (#0e1015)
+
+        // Element type IDs stored in Uint8Array
+        const EL = {
+          EMPTY: 0,
+          SAND: 1,
+          WATER: 2,
+          STONE: 3,
+          WOOD: 4,
+          FIRE: 5,
+          STEAM: 6,
+          ACID: 7,
+        };
+
+        const ELEMENT_META = [
+          {
+            id: EL.EMPTY,
+            name: "Empty",
+            key: "empty",
+            ring: "rgba(180, 190, 205, 0.85)",
+            note: "Vacuum and air. Drag to erase particles or right-click anytime.",
+          },
+          {
+            id: EL.SAND,
+            name: "Sand",
+            key: "sand",
+            ring: "rgba(235, 196, 108, 0.9)",
+            note: "Falls downward, slides diagonally to form piles, and sinks through water.",
+          },
+          {
+            id: EL.WATER,
+            name: "Water",
+            key: "water",
+            ring: "rgba(74, 172, 245, 0.9)",
+            note: "Flows downward, slips diagonally, and disperses horizontally to level out.",
+          },
+          {
+            id: EL.STONE,
+            name: "Stone",
+            key: "stone",
+            ring: "rgba(154, 164, 180, 0.9)",
+            note: "Solid, immovable barrier that holds water, sand, and fire. Dissolved by acid.",
+          },
+          {
+            id: EL.WOOD,
+            name: "Wood",
+            key: "wood",
+            ring: "rgba(186, 128, 76, 0.9)",
+            note: "Solid, immovable barrier that catches fire from adjacent flames and dissolves in acid.",
+          },
+          {
+            id: EL.FIRE,
+            name: "Fire",
+            key: "fire",
+            ring: "rgba(255, 142, 48, 0.95)",
+            note: "Rises with random flicker, turns water into steam, and ignites adjacent wood.",
+          },
+          {
+            id: EL.STEAM,
+            name: "Steam",
+            key: "steam",
+            ring: "rgba(214, 224, 236, 0.9)",
+            note: "Rises upward, disperses under ceilings, and condenses into water or dissipates.",
+          },
+          {
+            id: EL.ACID,
+            name: "Acid",
+            key: "acid",
+            ring: "rgba(146, 244, 62, 0.95)",
+            note: "Flows like water and dissolves adjacent stone, wood, and sand, consuming both.",
+          },
+        ];
+
+        // =====================================================================
+        // 2. COLOR VARIATION GENERATORS (Organic Material Texture)
+        // =====================================================================
+        function clampByte(n) {
+          return n < 0 ? 0 : n > 255 ? 255 : n | 0;
+        }
+
+        function computeInitialColor(el, x, y, lifeVal) {
+          switch (el) {
+            case EL.EMPTY:
+              return EMPTY_BG;
+
+            case EL.SAND: {
+              const jitter = (Math.random() - 0.5) * 34;
+              const warm = (Math.random() - 0.5) * 14;
+              return [
+                clampByte(218 + jitter + warm * 0.4),
+                clampByte(178 + jitter * 0.85),
+                clampByte(98 + jitter * 0.6 - warm * 0.35),
+              ];
+            }
+
+            case EL.WATER: {
+              const shimmer = (Math.random() - 0.5) * 20;
+              const depth = (Math.sin(y * 0.14 + x * 0.05) + 1) * 4;
+              return [
+                clampByte(36 + shimmer * 0.6),
+                clampByte(126 + shimmer + depth),
+                clampByte(214 + shimmer * 0.8 + depth),
+              ];
+            }
+
+            case EL.STONE: {
+              // Subtle stratified rock banding + fine speckle
+              const band = Math.sin(y * 0.42 + Math.sin(x * 0.09) * 1.4) * 14;
+              const grain = (Math.random() - 0.5) * 26;
+              const base = 114 + band + grain;
+              return [
+                clampByte(base - 2),
+                clampByte(base + 2),
+                clampByte(base + 9),
+              ];
+            }
+
+            case EL.WOOD: {
+              // Horizontal wood grain with warm cedar/walnut variation
+              const ring = Math.sin(y * 0.85 + Math.sin(x * 0.07) * 2.2) * 16;
+              const grain = (Math.random() - 0.5) * 16;
+              return [
+                clampByte(138 + ring + grain),
+                clampByte(86 + ring * 0.72 + grain * 0.65),
+                clampByte(48 + ring * 0.45 + grain * 0.4),
+              ];
+            }
+
+            case EL.FIRE:
+              return computeFireColor(lifeVal, 56);
+
+            case EL.STEAM: {
+              const mist = (Math.random() - 0.5) * 22;
+              return [
+                clampByte(192 + mist),
+                clampByte(204 + mist),
+                clampByte(218 + mist),
+              ];
+            }
+
+            case EL.ACID: {
+              const fizz = (Math.random() - 0.5) * 26;
+              return [
+                clampByte(116 + fizz * 0.9),
+                clampByte(234 + fizz * 0.6),
+                clampByte(38 + fizz * 0.7),
+              ];
+            }
+
+            default:
+              return EMPTY_BG;
+          }
+        }
+
+        function computeFireColor(lifeVal, maxLife) {
+          const ratio = maxLife > 0 ? Math.max(0, Math.min(1, lifeVal / maxLife)) : 0;
+          const flick = (Math.random() - 0.5) * 0.28;
+          const t = Math.max(0, Math.min(1, ratio + flick));
+          if (t > 0.68) {
+            // Hot pale yellow / white-gold core
+            return [
+              255,
+              clampByte(212 + Math.random() * 42),
+              clampByte(72 + Math.random() * 88),
+            ];
+          }
+          if (t > 0.34) {
+            // Bright flickering orange
+            return [
+              clampByte(242 + Math.random() * 13),
+              clampByte(112 + (t - 0.34) * 270 + (Math.random() - 0.5) * 32),
+              clampByte(18 + Math.random() * 24),
+            ];
+          }
+          // Dying deep crimson ember
+          return [
+            clampByte(142 + t * 280 + (Math.random() - 0.5) * 28),
+            clampByte(26 + t * 140 + (Math.random() - 0.5) * 20),
+            clampByte(10 + Math.random() * 12),
+          ];
+        }
+
+        // =====================================================================
+        // 3. GRID STATE (Typed Arrays for High Performance)
+        // =====================================================================
+        const typeGrid = new Uint8Array(CELL_COUNT);
+        const lifeGrid = new Uint16Array(CELL_COUNT);
+        const maxLifeGrid = new Uint16Array(CELL_COUNT);
+        const updatedGrid = new Uint32Array(CELL_COUNT);
+        const colorR = new Uint8Array(CELL_COUNT);
+        const colorG = new Uint8Array(CELL_COUNT);
+        const colorB = new Uint8Array(CELL_COUNT);
+
+        // Reusable horizontal scan permutation buffer (zero per-frame allocations)
+        const xOrder = new Uint16Array(GRID_W);
+        for (let i = 0; i < GRID_W; i++) {
+          xOrder[i] = i;
+        }
+
+        // Reusable 8-neighbor offset list for shuffled checks
+        const NEIGHBOR_8 = [
+          [-1, -1],
+          [0, -1],
+          [1, -1],
+          [-1, 0],
+          [1, 0],
+          [-1, 1],
+          [0, 1],
+          [1, 1],
+        ];
+        const neighborOrder = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
+
+        let frameId = 0;
+        let particleCount = 0;
+
+        function inBounds(x, y) {
+          return x >= 0 && x < GRID_W && y >= 0 && y < GRID_H;
+        }
+
+        function idxOf(x, y) {
+          return y * GRID_W + x;
+        }
+
+        // =====================================================================
+        // 4. ELEMENT HELPER OPERATIONS
+        // =====================================================================
+        function setCell(x, y, el, customLife) {
+          if (!inBounds(x, y)) return;
+          const idx = idxOf(x, y);
+          const prev = typeGrid[idx];
+
+          if (prev === EL.EMPTY && el !== EL.EMPTY) {
+            particleCount++;
+          } else if (prev !== EL.EMPTY && el === EL.EMPTY) {
+            particleCount--;
+          }
+
+          typeGrid[idx] = el;
+
+          let life = 0;
+          if (el === EL.FIRE) {
+            life = customLife !== undefined ? customLife : 26 + ((Math.random() * 28) | 0);
+          } else if (el === EL.STEAM) {
+            life = customLife !== undefined ? customLife : 120 + ((Math.random() * 140) | 0);
+          }
+
+          lifeGrid[idx] = life;
+          maxLifeGrid[idx] = life;
+
+          const rgb = computeInitialColor(el, x, y, life);
+          colorR[idx] = rgb[0];
+          colorG[idx] = rgb[1];
+          colorB[idx] = rgb[2];
+        }
+
+        function clearGrid() {
+          typeGrid.fill(EL.EMPTY);
+          lifeGrid.fill(0);
+          maxLifeGrid.fill(0);
+          updatedGrid.fill(0);
+          colorR.fill(EMPTY_BG[0]);
+          colorG.fill(EMPTY_BG[1]);
+          colorB.fill(EMPTY_BG[2]);
+          particleCount = 0;
+          frameId = 0;
+        }
+
+        function swapCells(idxA, idxB) {
+          const tmpType = typeGrid[idxA];
+          typeGrid[idxA] = typeGrid[idxB];
+          typeGrid[idxB] = tmpType;
+
+          const tmpLife = lifeGrid[idxA];
+          lifeGrid[idxA] = lifeGrid[idxB];
+          lifeGrid[idxB] = tmpLife;
+
+          const tmpMax = maxLifeGrid[idxA];
+          maxLifeGrid[idxA] = maxLifeGrid[idxB];
+          maxLifeGrid[idxB] = tmpMax;
+
+          const tmpR = colorR[idxA];
+          colorR[idxA] = colorR[idxB];
+          colorR[idxB] = tmpR;
+
+          const tmpG = colorG[idxA];
+          colorG[idxA] = colorG[idxB];
+          colorG[idxB] = tmpG;
+
+          const tmpB = colorB[idxA];
+          colorB[idxA] = colorB[idxB];
+          colorB[idxB] = tmpB;
+
+          updatedGrid[idxA] = frameId;
+          updatedGrid[idxB] = frameId;
+        }
+
+        function shuffleXOrder() {
+          for (let i = GRID_W - 1; i > 0; i--) {
+            const j = (Math.random() * (i + 1)) | 0;
+            const tmp = xOrder[i];
+            xOrder[i] = xOrder[j];
+            xOrder[j] = tmp;
+          }
+        }
+
+        function shuffleNeighborOrder() {
+          for (let i = 7; i > 0; i--) {
+            const j = (Math.random() * (i + 1)) | 0;
+            const tmp = neighborOrder[i];
+            neighborOrder[i] = neighborOrder[j];
+            neighborOrder[j] = tmp;
+          }
+        }
+
+        // Brush stamping & continuous line interpolation (prevents dotted gaps)
+        function drawCircle(cx, cy, radius, el, overwrite) {
+          const r = Math.max(1, radius | 0);
+          if (r === 1) {
+            if (!inBounds(cx, cy)) return;
+            const idx = idxOf(cx, cy);
+            if (el === EL.EMPTY) {
+              setCell(cx, cy, EL.EMPTY);
+            } else if (overwrite || typeGrid[idx] === EL.EMPTY) {
+              setCell(cx, cy, el);
+            }
+            return;
+          }
+
+          const half = (r - 1) * 0.5;
+          const rSq = (r * 0.5) * (r * 0.5) + 0.01;
+          const minX = Math.floor(cx - half);
+          const maxX = Math.ceil(cx + half);
+          const minY = Math.floor(cy - half);
+          const maxY = Math.ceil(cy + half);
+
+          for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+              if (!inBounds(x, y)) continue;
+              const dx = x - cx;
+              const dy = y - cy;
+              if (dx * dx + dy * dy > rSq) continue;
+
+              const idx = idxOf(x, y);
+              const current = typeGrid[idx];
+
+              if (el === EL.EMPTY) {
+                setCell(x, y, EL.EMPTY);
+                continue;
+              }
+
+              // Allow solids to overwrite empty/gas/liquid if forced, or paint gently
+              if (overwrite || current === EL.EMPTY) {
+                // Sprinkle fire & steam lightly for a natural emitter feel when brush > 2
+                if (
+                  r > 2 &&
+                  (el === EL.FIRE || el === EL.STEAM || el === EL.SAND) &&
+                  current === el
+                ) {
+                  continue;
+                }
+                setCell(x, y, el);
+              }
+            }
+          }
+        }
+
+        function drawLine(x0, y0, x1, y1, radius, el, overwrite) {
+          const dx = x1 - x0;
+          const dy = y1 - y0;
+          const dist = Math.hypot(dx, dy);
+          const steps = Math.max(1, Math.ceil(dist * 2));
+          for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const px = Math.round(x0 + dx * t);
+            const py = Math.round(y0 + dy * t);
+            drawCircle(px, py, radius, el, overwrite);
+          }
+        }
+
+        // =====================================================================
+        // 5. ELEMENT UPDATE RULES
+        // =====================================================================
+        function canSandDisplace(el) {
+          return el === EL.EMPTY || el === EL.WATER || el === EL.STEAM || el === EL.ACID;
+        }
+
+        function canLiquidDisplace(el) {
+          return el === EL.EMPTY || el === EL.STEAM;
+        }
+
+        function isAcidDissolvable(el) {
+          return el === EL.STONE || el === EL.WOOD || el === EL.SAND;
+        }
+
+        function updateSand(x, y, idx) {
+          if (y + 1 < GRID_H) {
+            const belowIdx = idxOf(x, y + 1);
+            const belowEl = typeGrid[belowIdx];
+
+            // Sink straight down through empty, water, acid, or steam
+            if (belowEl === EL.EMPTY) {
+              swapCells(idx, belowIdx);
+              return;
+            }
+            if (canSandDisplace(belowEl) && Math.random() < 0.78) {
+              swapCells(idx, belowIdx);
+              return;
+            }
+
+            // Blocked below: try sliding diagonally in randomized order
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            const nx1 = x + dir;
+            if (nx1 >= 0 && nx1 < GRID_W) {
+              const diag1 = idxOf(nx1, y + 1);
+              if (canSandDisplace(typeGrid[diag1])) {
+                swapCells(idx, diag1);
+                return;
+              }
+            }
+            const nx2 = x - dir;
+            if (nx2 >= 0 && nx2 < GRID_W) {
+              const diag2 = idxOf(nx2, y + 1);
+              if (canSandDisplace(typeGrid[diag2])) {
+                swapCells(idx, diag2);
+                return;
+              }
+            }
+          }
+        }
+
+        function updateWater(x, y, idx) {
+          // Subtle living shimmer on surface water particles
+          if (Math.random() < 0.04) {
+            const shimmer = (Math.random() - 0.5) * 14;
+            colorR[idx] = clampByte(36 + shimmer * 0.5);
+            colorG[idx] = clampByte(126 + shimmer);
+            colorB[idx] = clampByte(214 + shimmer * 0.8);
+          }
+
+          if (y + 1 < GRID_H) {
+            const belowIdx = idxOf(x, y + 1);
+            if (canLiquidDisplace(typeGrid[belowIdx])) {
+              swapCells(idx, belowIdx);
+              return;
+            }
+
+            // Slide diagonally down-left or down-right
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            const nx1 = x + dir;
+            if (nx1 >= 0 && nx1 < GRID_W) {
+              const diag1 = idxOf(nx1, y + 1);
+              if (canLiquidDisplace(typeGrid[diag1])) {
+                swapCells(idx, diag1);
+                return;
+              }
+            }
+            const nx2 = x - dir;
+            if (nx2 >= 0 && nx2 < GRID_W) {
+              const diag2 = idxOf(nx2, y + 1);
+              if (canLiquidDisplace(typeGrid[diag2])) {
+                swapCells(idx, diag2);
+                return;
+              }
+            }
+          }
+
+          // Disperse horizontally left or right when blocked (multi-step lookahead)
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          if (!tryDisperseHorizontal(x, y, idx, dir, 4, canLiquidDisplace)) {
+            tryDisperseHorizontal(x, y, idx, -dir, 4, canLiquidDisplace);
+          }
+        }
+
+        function tryDisperseHorizontal(x, y, idx, dir, maxReach, canMoveInto) {
+          let targetIdx = -1;
+          for (let step = 1; step <= maxReach; step++) {
+            const nx = x + dir * step;
+            if (nx < 0 || nx >= GRID_W) break;
+            const nIdx = idxOf(nx, y);
+            const nEl = typeGrid[nIdx];
+            if (canMoveInto(nEl)) {
+              targetIdx = nIdx;
+            } else {
+              break;
+            }
+          }
+          if (targetIdx !== -1) {
+            swapCells(idx, targetIdx);
+            return true;
+          }
+          return false;
+        }
+
+        function updateFire(x, y, idx) {
+          // 1. Check adjacent cells for water (turn to steam) and wood (ignite)
+          shuffleNeighborOrder();
+          for (let k = 0; k < 8; k++) {
+            const off = NEIGHBOR_8[neighborOrder[k]];
+            const nx = x + off[0];
+            const ny = y + off[1];
+            if (!inBounds(nx, ny)) continue;
+
+            const nIdx = idxOf(nx, ny);
+            const nEl = typeGrid[nIdx];
+
+            if (nEl === EL.WATER) {
+              // Fire vaporizes water into steam and extinguishes itself
+              setCell(nx, ny, EL.STEAM);
+              updatedGrid[nIdx] = frameId;
+              if (Math.random() < 0.45) {
+                setCell(x, y, EL.STEAM);
+              } else {
+                setCell(x, y, EL.EMPTY);
+              }
+              updatedGrid[idx] = frameId;
+              return;
+            }
+
+            if (nEl === EL.WOOD && Math.random() < 0.065) {
+              // Ignite adjacent wood with a longer fuel burn lifespan
+              const burnLife = 52 + ((Math.random() * 58) | 0);
+              setCell(nx, ny, EL.FIRE, burnLife);
+              updatedGrid[nIdx] = frameId;
+            }
+          }
+
+          // 2. Age fire & extinguish when lifespan ends
+          const currentLife = lifeGrid[idx];
+          if (currentLife <= 1) {
+            setCell(x, y, EL.EMPTY);
+            updatedGrid[idx] = frameId;
+            return;
+          }
+          const nextLife = currentLife - 1;
+          lifeGrid[idx] = nextLife;
+
+          // 3. Flicker color each frame across yellow / orange / red
+          const rgb = computeFireColor(nextLife, maxLifeGrid[idx]);
+          colorR[idx] = rgb[0];
+          colorG[idx] = rgb[1];
+          colorB[idx] = rgb[2];
+
+          // 4. Rise slightly with random horizontal jitter
+          if (y > 0 && Math.random() < 0.72) {
+            const jitterX = ((Math.random() * 3) | 0) - 1; // -1, 0, or 1
+            const nx = x + jitterX;
+            const ny = y - 1;
+            if (inBounds(nx, ny)) {
+              const upIdx = idxOf(nx, ny);
+              const upEl = typeGrid[upIdx];
+              if (upEl === EL.EMPTY || (upEl === EL.STEAM && Math.random() < 0.4)) {
+                swapCells(idx, upIdx);
+                return;
+              }
+            }
+            const straightIdx = idxOf(x, y - 1);
+            if (typeGrid[straightIdx] === EL.EMPTY) {
+              swapCells(idx, straightIdx);
+              return;
+            }
+          }
+
+          // Occasional sideways flicker inside empty air
+          if (Math.random() < 0.35) {
+            const side = Math.random() < 0.5 ? -1 : 1;
+            const nx = x + side;
+            if (inBounds(nx, y)) {
+              const sIdx = idxOf(nx, y);
+              if (typeGrid[sIdx] === EL.EMPTY) {
+                swapCells(idx, sIdx);
+              }
+            }
+          }
+        }
+
+        function updateSteam(x, y, idx) {
+          const currentLife = lifeGrid[idx];
+          const maxLife = maxLifeGrid[idx] || 180;
+
+          // End of life or top ceiling pressure: condense back into water or dissipate
+          if (currentLife <= 1) {
+            if (Math.random() < 0.34) {
+              setCell(x, y, EL.WATER);
+            } else {
+              setCell(x, y, EL.EMPTY);
+            }
+            updatedGrid[idx] = frameId;
+            return;
+          }
+
+          if (y <= 1 && Math.random() < 0.045) {
+            if (Math.random() < 0.42) {
+              setCell(x, y, EL.WATER);
+            } else {
+              setCell(x, y, EL.EMPTY);
+            }
+            updatedGrid[idx] = frameId;
+            return;
+          }
+
+          const nextLife = currentLife - 1;
+          lifeGrid[idx] = nextLife;
+
+          // Gently soften brightness as steam cools
+          const cool = 0.6 + 0.4 * (nextLife / maxLife);
+          const jitter = (Math.random() - 0.5) * 10;
+          colorR[idx] = clampByte(188 * cool + 32 + jitter);
+          colorG[idx] = clampByte(200 * cool + 34 + jitter);
+          colorB[idx] = clampByte(216 * cool + 36 + jitter);
+
+          // Rise upward with slight horizontal drift
+          if (y > 0 && Math.random() < 0.78) {
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            const order = [0, dir, -dir];
+            for (let i = 0; i < 3; i++) {
+              const nx = x + order[i];
+              if (nx < 0 || nx >= GRID_W) continue;
+              const upIdx = idxOf(nx, y - 1);
+              if (typeGrid[upIdx] === EL.EMPTY) {
+                swapCells(idx, upIdx);
+                return;
+              }
+            }
+          }
+
+          // Disperse horizontally when blocked
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          if (!tryDisperseHorizontal(x, y, idx, dir, 3, (e) => e === EL.EMPTY)) {
+            tryDisperseHorizontal(x, y, idx, -dir, 3, (e) => e === EL.EMPTY);
+          }
+        }
+
+        function updateAcid(x, y, idx) {
+          // 1. Dissolve adjacent stone, wood, or sand on contact (consume both)
+          shuffleNeighborOrder();
+          for (let k = 0; k < 8; k++) {
+            const off = NEIGHBOR_8[neighborOrder[k]];
+            const nx = x + off[0];
+            const ny = y + off[1];
+            if (!inBounds(nx, ny)) continue;
+
+            const nIdx = idxOf(nx, ny);
+            const nEl = typeGrid[nIdx];
+            if (isAcidDissolvable(nEl)) {
+              setCell(nx, ny, EL.EMPTY);
+              setCell(x, y, EL.EMPTY);
+              updatedGrid[nIdx] = frameId;
+              updatedGrid[idx] = frameId;
+              return;
+            }
+          }
+
+          // Subtle shimmering glow in living acid
+          if (Math.random() < 0.1) {
+            const fizz = (Math.random() - 0.5) * 28;
+            colorR[idx] = clampByte(116 + fizz * 0.9);
+            colorG[idx] = clampByte(234 + fizz * 0.5);
+            colorB[idx] = clampByte(38 + fizz * 0.7);
+          }
+
+          // 2. Fall & spread like water
+          if (y + 1 < GRID_H) {
+            const belowIdx = idxOf(x, y + 1);
+            if (canLiquidDisplace(typeGrid[belowIdx])) {
+              swapCells(idx, belowIdx);
+              return;
+            }
+
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            const nx1 = x + dir;
+            if (nx1 >= 0 && nx1 < GRID_W) {
+              const diag1 = idxOf(nx1, y + 1);
+              if (canLiquidDisplace(typeGrid[diag1])) {
+                swapCells(idx, diag1);
+                return;
+              }
+            }
+            const nx2 = x - dir;
+            if (nx2 >= 0 && nx2 < GRID_W) {
+              const diag2 = idxOf(nx2, y + 1);
+              if (canLiquidDisplace(typeGrid[diag2])) {
+                swapCells(idx, diag2);
+                return;
+              }
+            }
+          }
+
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          if (!tryDisperseHorizontal(x, y, idx, dir, 4, canLiquidDisplace)) {
+            tryDisperseHorizontal(x, y, idx, -dir, 4, canLiquidDisplace);
+          }
+        }
+
+        // =====================================================================
+        // 6. SIMULATION TICK (Bottom-to-Top, Randomized Horizontal Scan)
+        // =====================================================================
+        function stepSimulation() {
+          frameId = (frameId + 1) >>> 0;
+          if (frameId === 0) {
+            updatedGrid.fill(0);
+            frameId = 1;
+          }
+
+          for (let y = GRID_H - 1; y >= 0; y--) {
+            shuffleXOrder();
+            for (let i = 0; i < GRID_W; i++) {
+              const x = xOrder[i];
+              const idx = idxOf(x, y);
+              if (updatedGrid[idx] === frameId) continue;
+
+              const el = typeGrid[idx];
+              if (el === EL.EMPTY || el === EL.STONE || el === EL.WOOD) continue;
+
+              updatedGrid[idx] = frameId;
+
+              switch (el) {
+                case EL.SAND:
+                  updateSand(x, y, idx);
+                  break;
+                case EL.WATER:
+                  updateWater(x, y, idx);
+                  break;
+                case EL.FIRE:
+                  updateFire(x, y, idx);
+                  break;
+                case EL.STEAM:
+                  updateSteam(x, y, idx);
+                  break;
+                case EL.ACID:
+                  updateAcid(x, y, idx);
+                  break;
+              }
+            }
+          }
+        }
+
+        // =====================================================================
+        // 7. INITIAL SHOWCASE SCENE (Alive on First Paint)
+        // =====================================================================
+        function seedInitialScene() {
+          clearGrid();
+
+          // Ground stone floor with gentle ridge profile
+          for (let x = 0; x < GRID_W; x++) {
+            const ridge = Math.round(Math.sin(x * 0.05) * 3 + Math.cos(x * 0.13) * 1.5);
+            const topY = 136 + ridge;
+            for (let y = topY; y < GRID_H; y++) {
+              setCell(x, y, EL.STONE);
+            }
+          }
+
+          // Left-center curved stone funnel centered above the water basin
+          drawLine(34, 30, 62, 58, 4, EL.STONE, true);
+          drawLine(100, 30, 72, 58, 4, EL.STONE, true);
+          for (let y = 24; y <= 55; y++) {
+            for (let x = 40; x <= 94; x++) {
+              const leftWall = 34 + (y - 30) * 1.0;
+              const rightWall = 100 - (y - 30) * 1.0;
+              if (x > leftWall + 3.5 && x < rightWall - 3.5 && y < 56) {
+                if (typeGrid[idxOf(x, y)] === EL.EMPTY) {
+                  setCell(x, y, EL.SAND);
+                }
+              }
+            }
+          }
+
+          // Central stone basin rooted into the bedrock so no water splashes out
+          drawLine(32, 102, 32, 149, 5, EL.STONE, true);
+          drawLine(112, 102, 112, 149, 5, EL.STONE, true);
+          drawLine(32, 134, 112, 134, 5, EL.STONE, true);
+          for (let y = 112; y < 132; y++) {
+            for (let x = 36; x < 109; x++) {
+              if (typeGrid[idxOf(x, y)] === EL.EMPTY) {
+                setCell(x, y, EL.WATER);
+              }
+            }
+          }
+
+          // Right elevated wooden bridge deck with a gentle campfire on one edge
+          drawLine(126, 76, 176, 76, 5, EL.WOOD, true);
+          drawLine(128, 79, 128, 149, 4, EL.STONE, true);
+          drawLine(174, 79, 174, 149, 4, EL.STONE, true);
+
+          // Small flame cluster near the right end so wood burns steadily from the side
+          for (let x = 160; x <= 168; x++) {
+            setCell(x, 73, EL.FIRE, 46 + ((Math.random() * 26) | 0));
+            setCell(x, 72, EL.FIRE, 34 + ((Math.random() * 20) | 0));
+          }
+
+          // Soft steam plume drifting above the fire
+          for (let i = 0; i < 42; i++) {
+            const sx = 152 + ((Math.random() * 22) | 0);
+            const sy = 44 + ((Math.random() * 22) | 0);
+            setCell(sx, sy, EL.STEAM);
+          }
+
+          // Thick stone anvil below falling acid drops (with raised side shoulders)
+          drawLine(138, 114, 164, 114, 8, EL.STONE, true);
+          drawLine(138, 108, 138, 114, 4, EL.STONE, true);
+          drawLine(164, 108, 164, 114, 4, EL.STONE, true);
+          for (let i = 0; i < 20; i++) {
+            const ax = 145 + ((Math.random() * 12) | 0);
+            const ay = 97 + ((Math.random() * 9) | 0);
+            if (typeGrid[idxOf(ax, ay)] === EL.EMPTY) {
+              setCell(ax, ay, EL.ACID);
+            }
+          }
+        }
+
+        // Expose pure engine API for automated testing in non-DOM contexts
+        if (typeof window === "undefined") {
+          globalThis.__SAND_ENGINE__ = {
+            GRID_W,
+            GRID_H,
+            EL,
+            typeGrid,
+            lifeGrid,
+            updatedGrid,
+            setCell,
+            clearGrid,
+            stepSimulation,
+            drawLine,
+            drawCircle,
+            seedInitialScene,
+            getParticleCount: () => particleCount,
+            getFrameId: () => frameId,
+            idxOf,
+          };
+          return;
+        }
+
+        // =====================================================================
+        // 8. HIGH-PERFORMANCE RENDERING (ImageData Pixel Buffer)
+        // =====================================================================
+        const canvas = document.getElementById("sim-canvas");
+        const ctx = canvas.getContext("2d", { alpha: false });
+        const cursorCanvas = document.getElementById("cursor-canvas");
+        const cursorCtx = cursorCanvas.getContext("2d");
+
+        const imageData = ctx.createImageData(GRID_W, GRID_H);
+        const pixelBytes = imageData.data;
+
+        function renderGrid() {
+          for (let i = 0; i < CELL_COUNT; i++) {
+            const p = i << 2;
+            pixelBytes[p] = colorR[i];
+            pixelBytes[p + 1] = colorG[i];
+            pixelBytes[p + 2] = colorB[i];
+            pixelBytes[p + 3] = 255;
+          }
+          ctx.putImageData(imageData, 0, 0);
+        }
+
+        // Resize the crisp overlay canvas to match rendered CSS display size
+        function syncCursorCanvasSize() {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const targetW = Math.max(1, Math.round(rect.width * dpr));
+          const targetH = Math.max(1, Math.round(rect.height * dpr));
+          if (cursorCanvas.width !== targetW || cursorCanvas.height !== targetH) {
+            cursorCanvas.width = targetW;
+            cursorCanvas.height = targetH;
+          }
+        }
+
+        let hoverCell = null; // { x, y }
+
+        function renderCursorOverlay() {
+          syncCursorCanvasSize();
+          const w = cursorCanvas.width;
+          const h = cursorCanvas.height;
+          cursorCtx.clearRect(0, 0, w, h);
+
+          if (!hoverCell) return;
+
+          const scaleX = w / GRID_W;
+          const scaleY = h / GRID_H;
+          const cx = (hoverCell.x + 0.5) * scaleX;
+          const cy = (hoverCell.y + 0.5) * scaleY;
+          const rad = Math.max(0.5, brushSize * 0.5) * Math.min(scaleX, scaleY);
+          const meta = ELEMENT_META[isRightErasing ? EL.EMPTY : selectedElement];
+
+          cursorCtx.save();
+          cursorCtx.beginPath();
+          cursorCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+          cursorCtx.strokeStyle = meta.ring;
+          cursorCtx.lineWidth = Math.max(1.25, Math.min(window.devicePixelRatio || 1, 2));
+          cursorCtx.stroke();
+          cursorCtx.restore();
+        }
+
+        // =====================================================================
+        // 9. INPUT HANDLING (Mouse & Touch with Continuous Interpolation)
+        // =====================================================================
+        let selectedElement = EL.SAND;
+        let brushSize = 4;
+        let isDrawing = false;
+        let isRightErasing = false;
+        let activePointerId = null;
+        let prevCell = null;
+
+        function clientToGrid(clientX, clientY) {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return null;
+          const x = Math.floor(((clientX - rect.left) / rect.width) * GRID_W);
+          const y = Math.floor(((clientY - rect.top) / rect.height) * GRID_H);
+          return {
+            x: Math.max(0, Math.min(GRID_W - 1, x)),
+            y: Math.max(0, Math.min(GRID_H - 1, y)),
+          };
+        }
+
+        function applyBrushStroke(fromCell, toCell, el) {
+          const shouldOverwrite = el === EL.EMPTY || el === EL.STONE || el === EL.WOOD;
+          if (!fromCell) {
+            drawCircle(toCell.x, toCell.y, brushSize, el, shouldOverwrite);
+          } else {
+            drawLine(fromCell.x, fromCell.y, toCell.x, toCell.y, brushSize, el, shouldOverwrite);
+          }
+          // Render immediately if paused so drawing feels instant
+          if (!isRunning) {
+            renderGrid();
+            updateTelemetryDOM(true);
+          }
+        }
+
+        canvas.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+        });
+
+        canvas.addEventListener("pointerdown", (e) => {
+          if (e.button === 2) {
+            isRightErasing = true;
+          } else if (e.button !== 0 && e.pointerType === "mouse") {
+            return;
+          } else {
+            isRightErasing = false;
+          }
+
+          e.preventDefault();
+          canvas.setPointerCapture(e.pointerId);
+          activePointerId = e.pointerId;
+          isDrawing = true;
+
+          const cell = clientToGrid(e.clientX, e.clientY);
+          if (!cell) return;
+          hoverCell = cell;
+          prevCell = cell;
+          applyBrushStroke(null, cell, isRightErasing ? EL.EMPTY : selectedElement);
+          renderCursorOverlay();
+        });
+
+        canvas.addEventListener("pointermove", (e) => {
+          const cell = clientToGrid(e.clientX, e.clientY);
+          if (!cell) return;
+          hoverCell = cell;
+
+          if (isDrawing && activePointerId === e.pointerId) {
+            applyBrushStroke(prevCell, cell, isRightErasing ? EL.EMPTY : selectedElement);
+            prevCell = cell;
+          }
+          renderCursorOverlay();
+        });
+
+        function stopDrawing(e) {
+          if (activePointerId !== null && e.pointerId !== undefined && e.pointerId !== activePointerId) {
+            return;
+          }
+          isDrawing = false;
+          isRightErasing = false;
+          activePointerId = null;
+          prevCell = null;
+          renderCursorOverlay();
+        }
+
+        canvas.addEventListener("pointerup", stopDrawing);
+        canvas.addEventListener("pointercancel", stopDrawing);
+        canvas.addEventListener("pointerleave", () => {
+          if (!isDrawing) {
+            hoverCell = null;
+            renderCursorOverlay();
+          }
+        });
+
+        window.addEventListener("resize", renderCursorOverlay);
+
+        // =====================================================================
+        // 10. UI BINDING & CONTROLS
+        // =====================================================================
+        const paletteButtons = Array.from(document.querySelectorAll(".element-btn"));
+        const brushSlider = document.getElementById("brush-size");
+        const brushReadout = document.getElementById("brush-readout");
+        const togglePlayBtn = document.getElementById("toggle-play");
+        const playLabel = document.getElementById("play-label");
+        const playIcon = document.getElementById("play-icon");
+        const stepBtn = document.getElementById("step-btn");
+        const clearBtn = document.getElementById("clear-btn");
+        const fpsReadout = document.getElementById("fps-readout");
+        const particleReadout = document.getElementById("particle-readout");
+        const stateReadout = document.getElementById("state-readout");
+        const elementNote = document.getElementById("element-note");
+
+        let isRunning = true;
+
+        function selectElement(elId) {
+          selectedElement = elId;
+          const meta = ELEMENT_META[elId];
+          document.body.dataset.element = meta.key;
+
+          paletteButtons.forEach((btn) => {
+            const btnEl = Number(btn.dataset.el);
+            btn.setAttribute("aria-pressed", btnEl === elId ? "true" : "false");
+          });
+
+          elementNote.innerHTML = "";
+          const strong = document.createElement("strong");
+          strong.textContent = meta.name + ": ";
+          elementNote.appendChild(strong);
+          elementNote.appendChild(document.createTextNode(meta.note));
+
+          renderCursorOverlay();
+        }
+
+        function setBrushSize(val) {
+          const clamped = Math.max(1, Math.min(15, Math.round(val)));
+          brushSize = clamped;
+          brushSlider.value = String(clamped);
+          brushReadout.textContent = clamped + " px";
+          renderCursorOverlay();
+        }
+
+        function setRunning(running) {
+          isRunning = running;
+          document.body.dataset.running = running ? "true" : "false";
+          togglePlayBtn.setAttribute("aria-pressed", running ? "false" : "true");
+          togglePlayBtn.classList.toggle("primary", running);
+          togglePlayBtn.classList.toggle("paused-state", !running);
+          playLabel.textContent = running ? "Pause" : "Play";
+          stateReadout.textContent = running ? "Running" : "Paused";
+
+          if (running) {
+            playIcon.innerHTML =
+              '<rect x="3.5" y="2.5" width="3" height="11" rx="0.8" />' +
+              '<rect x="9.5" y="2.5" width="3" height="11" rx="0.8" />';
+          } else {
+            playIcon.innerHTML =
+              '<path d="M4.2 3.1a.7.7 0 0 1 1.07-.6l8 4.9a.7.7 0 0 1 0 1.2l-8 4.9a.7.7 0 0 1-1.07-.6V3.1Z" />';
+          }
+        }
+
+        paletteButtons.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            selectElement(Number(btn.dataset.el));
+          });
+        });
+
+        brushSlider.addEventListener("input", () => {
+          setBrushSize(Number(brushSlider.value));
+        });
+
+        togglePlayBtn.addEventListener("click", () => {
+          setRunning(!isRunning);
+        });
+
+        stepBtn.addEventListener("click", () => {
+          if (isRunning) {
+            setRunning(false);
+          }
+          stepSimulation();
+          renderGrid();
+          updateTelemetryDOM(true);
+        });
+
+        clearBtn.addEventListener("click", () => {
+          clearGrid();
+          renderGrid();
+          updateTelemetryDOM(true);
+        });
+
+        // Keyboard shortcuts for quick sculpting & playback control
+        window.addEventListener("keydown", (e) => {
+          const target = e.target;
+          if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+            if (target.id === "brush-size" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+              return;
+            }
+          }
+
+          if (e.key >= "1" && e.key <= "8") {
+            selectElement(Number(e.key) - 1);
+            return;
+          }
+
+          if (e.code === "Space") {
+            e.preventDefault();
+            setRunning(!isRunning);
+            return;
+          }
+
+          if (e.key === "s" || e.key === "S") {
+            e.preventDefault();
+            if (isRunning) setRunning(false);
+            stepSimulation();
+            renderGrid();
+            updateTelemetryDOM(true);
+            return;
+          }
+
+          if (e.key === "c" || e.key === "C") {
+            clearGrid();
+            renderGrid();
+            updateTelemetryDOM(true);
+            return;
+          }
+
+          if (e.key === "[") {
+            setBrushSize(brushSize - 1);
+          } else if (e.key === "]") {
+            setBrushSize(brushSize + 1);
+          }
+        });
+
+        // =====================================================================
+        // 11. MAIN LOOP (60 FPS requestAnimationFrame + Throttled Telemetry)
+        // =====================================================================
+        let lastFrameTime = performance.now();
+        let fpsFrames = 0;
+        let fpsAccumMs = 0;
+        let currentFps = 60;
+        let lastTelemetryUpdate = 0;
+
+        function updateTelemetryDOM(force) {
+          const now = performance.now();
+          if (!force && now - lastTelemetryUpdate < 180) return;
+          lastTelemetryUpdate = now;
+
+          fpsReadout.textContent = String(currentFps);
+          particleReadout.textContent = particleCount.toLocaleString();
+          document.body.dataset.particles = String(particleCount);
+        }
+
+        function tick(now) {
+          const dt = Math.min(100, now - lastFrameTime);
+          lastFrameTime = now;
+
+          fpsFrames++;
+          fpsAccumMs += dt;
+          if (fpsAccumMs >= 400) {
+            currentFps = Math.max(1, Math.min(120, Math.round((fpsFrames * 1000) / fpsAccumMs)));
+            fpsFrames = 0;
+            fpsAccumMs = 0;
+          }
+
+          // Allow continuous drawing while holding pointer even if paused or spraying gas/sand
+          if (isDrawing && hoverCell && isRunning) {
+            applyBrushStroke(
+              prevCell,
+              hoverCell,
+              isRightErasing ? EL.EMPTY : selectedElement
+            );
+            prevCell = hoverCell;
+          }
+
+          if (isRunning) {
+            stepSimulation();
+          }
+
+          renderGrid();
+          updateTelemetryDOM(false);
+
+          window.requestAnimationFrame(tick);
+        }
+
+        // Boot simulation
+        seedInitialScene();
+        selectElement(EL.SAND);
+        setBrushSize(4);
+        setRunning(true);
+        renderGrid();
+        renderCursorOverlay();
+        updateTelemetryDOM(true);
+        window.requestAnimationFrame(tick);
+      })();
+    </script>
+  </body>
+</html>

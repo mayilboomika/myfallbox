@@ -1,0 +1,6 @@
+{
+  "name": "Falling Sand Sandbox",
+  "description": "An interactive 2D cellular automata falling-sand and particle physics sandbox built in a single self-contained HTML file with vanilla Canvas, CSS, and JavaScript.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
